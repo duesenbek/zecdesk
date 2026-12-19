@@ -209,3 +209,49 @@ def test_auto_reload_safety_guards(tmp_path: Path) -> None:
     r3 = tm2.maybe_auto_reload()
     assert r3["triggered"] is False
     assert "Duplicate guard" in r3["reason"]
+
+
+def test_zero_leak_redactor_strips_secrets_and_pii(tmp_path: Path) -> None:
+    from app.redactor import redact_text
+
+    raw = (
+        "Email ceo@acme.kz, call +7 701 555 1234. "
+        "KEY=sk-proj1234567890abcdefghijklmnop password=\"superSecret99\" "
+        "Card 4532 0151 1283 0366"
+    )
+    res = redact_text(raw)
+    assert "ceo@acme.kz" not in res.text
+    assert "+7 701 555 1234" not in res.text
+    assert "sk-proj1234567890abcdefghijklmnop" not in res.text
+    assert "superSecret99" not in res.text
+    assert "4532 0151 1283 0366" not in res.text
+    assert res.total >= 5
+
+    client, _ = _make_client(tmp_path)
+    prev = client.post("/api/redact-preview", json={"text": raw})
+    assert prev.status_code == 200
+    assert prev.json()["total"] >= 5
+
+    inv = client.post("/api/invoices", json={"prompt": raw, "redact_secrets": True}).json()
+    assert inv["redacted_total"] >= 5
+
+
+def test_ram_only_file_extract_and_rejection(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    sample = b"def auth():\n    token = 'sk-proj1234567890abcdefghijklmnop'\n    return token\n"
+    ok = client.post(
+        "/api/extract-file",
+        files={"file": ("app.py", sample, "text/plain")},
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["stored_on_disk"] is False
+    assert data["meta"]["filename"] == "app.py"
+    assert data["redacted_total"] >= 1
+
+    bad = client.post(
+        "/api/extract-file",
+        files={"file": ("malware.exe", b"MZ...", "application/octet-stream")},
+    )
+    assert bad.status_code == 400
+

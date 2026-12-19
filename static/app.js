@@ -3,7 +3,65 @@ let selectedTierId = "ask";
 let currentInvoice = null;
 
 const SAMPLE_PROMPT =
-  "Review this clause in 3 bullets and flag the biggest risk: Agreement auto-renews annually unless canceled 60 days prior; provider may change pricing with 7 days email notice.";
+  "Review this snippet & clause for risks: Contact founder@acme.kz or +7 701 555 1234. OPENAI_KEY=sk-proj1234567890abcdefghij. Agreement auto-renews annually unless canceled 60 days prior; provider may change pricing with 7 days email notice.";
+
+let redactTimer = null;
+
+function formatCounts(counts) {
+  return Object.entries(counts || {})
+    .map(([k, v]) => `${v} ${k.replace(/_/g, " ")}`)
+    .join(", ");
+}
+
+async function refreshRedactPreview() {
+  const banner = $("redact-banner");
+  const enabled = $("chk-redact") && $("chk-redact").checked;
+  const text = ($("prompt-input") && $("prompt-input").value) || "";
+  if (!enabled || text.trim().length < 5) {
+    hide(banner);
+    return;
+  }
+  try {
+    const res = await api("/api/redact-preview", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+    if (res.total > 0) {
+      banner.textContent = `Zero-Leak Redactor: will strip ${res.total} item(s) before Overpay (${formatCounts(res.counts)})`;
+      show(banner);
+    } else {
+      hide(banner);
+    }
+  } catch {
+    hide(banner);
+  }
+}
+
+async function handleUploadedFile(file) {
+  clearError("create-error");
+  if (!file) return;
+  const btn = $("btn-attach");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Reading in RAM…";
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    const resp = await fetch("/api/extract-file", { method: "POST", body: fd });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.detail || "File upload failed.");
+    $("prompt-input").value = data.text;
+    const banner = $("redact-banner");
+    const extra = data.redacted_total > 0 ? ` · ${data.redacted_total} secret(s) detected` : "";
+    banner.textContent = `Loaded ${data.meta.filename} (${data.meta.chars} chars) in RAM — never saved to disk${extra}`;
+    show(banner);
+  } catch (err) {
+    showError("create-error", err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+}
 
 function $(id) { return document.getElementById(id); }
 function show(el) { if (el) el.classList.remove("hidden"); }
@@ -189,7 +247,34 @@ $("tab-treasury").onclick = () => switchTab("treasury");
 
 $("btn-sample").onclick = () => {
   $("prompt-input").value = SAMPLE_PROMPT;
+  refreshRedactPreview();
 };
+
+$("btn-attach").onclick = () => $("file-input").click();
+$("file-input").onchange = (e) => {
+  const file = e.target.files && e.target.files[0];
+  handleUploadedFile(file);
+  e.target.value = "";
+};
+
+const promptEl = $("prompt-input");
+promptEl.addEventListener("input", () => {
+  clearTimeout(redactTimer);
+  redactTimer = setTimeout(refreshRedactPreview, 250);
+});
+$("chk-redact").addEventListener("change", refreshRedactPreview);
+
+promptEl.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  promptEl.classList.add("drag-over");
+});
+promptEl.addEventListener("dragleave", () => promptEl.classList.remove("drag-over"));
+promptEl.addEventListener("drop", (e) => {
+  e.preventDefault();
+  promptEl.classList.remove("drag-over");
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) handleUploadedFile(file);
+});
 
 $("btn-create").onclick = async () => {
   clearError("create-error");
@@ -203,6 +288,7 @@ $("btn-create").onclick = async () => {
         tier_id: selectedTierId,
         prompt,
         no_hash: $("chk-no-hash").checked,
+        redact_secrets: $("chk-redact").checked,
       }),
     });
     renderInvoice(inv);

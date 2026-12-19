@@ -7,15 +7,17 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.config import BASE_DIR, SERVICE_TIERS, Settings, settings as default_settings
 from app.db import Database, utc_now_iso
+from app.file_extract import extract_text_in_memory
 from app.overpay_client import OverpayService
 from app.rates import RateProvider
+from app.redactor import redact_text
 from app.treasury import TreasuryManager
 from app.zecd_client import ZecdClient
 from app.zip321 import build_zip321_uri, make_qr_svg
@@ -25,12 +27,18 @@ class CreateInvoiceRequest(BaseModel):
     tier_id: str = "ask"
     prompt: str = Field(min_length=5, max_length=12000)
     no_hash: bool = False
+    redact_secrets: bool = True
 
 
 class AskRequest(BaseModel):
     tier_id: str = "ask"
     prompt: str = Field(min_length=5, max_length=12000)
     no_hash: bool = False
+    redact_secrets: bool = True
+
+
+class RedactPreviewRequest(BaseModel):
+    text: str = Field(max_length=12000)
 
 
 class ManualConfirmRequest(BaseModel):
@@ -69,7 +77,9 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     # completes and are never written to SQLite or disk.
     ephemeral_prompts: dict[str, str] = {}
 
-    def _create_invoice_internal(tier_id: str, prompt: str, no_hash: bool = False) -> dict[str, Any]:
+    def _create_invoice_internal(
+        tier_id: str, prompt: str, no_hash: bool = False, redact_secrets: bool = True
+    ) -> dict[str, Any]:
         tier = SERVICE_TIERS.get(tier_id)
         if tier is None:
             raise HTTPException(status_code=400, detail=f"Unknown service tier: {tier_id}")
@@ -100,7 +110,15 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
         )
         qr_svg = make_qr_svg(uri)
 
-        prompt_clean = prompt.strip()
+        prompt_raw = prompt.strip()
+        redacted_counts: dict[str, int] = {}
+        if redact_secrets:
+            red = redact_text(prompt_raw)
+            prompt_clean = red.text
+            redacted_counts = red.counts
+        else:
+            prompt_clean = prompt_raw
+
         prompt_hash = (
             "omitted" if no_hash else hashlib.sha256(prompt_clean.encode("utf-8")).hexdigest()
         )
@@ -133,7 +151,13 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
                 "expires_at": expires_at,
             }
         )
-        return {**row, "qr_svg": qr_svg, "ephemeral_prompt_cached": True}
+        return {
+            **row,
+            "qr_svg": qr_svg,
+            "ephemeral_prompt_cached": True,
+            "redacted_counts": redacted_counts,
+            "redacted_total": sum(redacted_counts.values()),
+        }
 
     def _sync_invoice_payment(inv: dict[str, Any]) -> dict[str, Any]:
         if inv["status"] in ("pending", "seen") and _is_expired(inv.get("expires_at")):
@@ -298,6 +322,30 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
             "tiers": tiers,
         }
 
+    # --- Zero-Leak Redactor & RAM-Only File Extraction ---
+    @app.post("/api/redact-preview")
+    def redact_preview(req: RedactPreviewRequest) -> dict[str, Any]:
+        res = redact_text(req.text)
+        return {"counts": res.counts, "total": res.total, "redacted_text": res.text}
+
+    @app.post("/api/extract-file")
+    async def extract_file(file: UploadFile = File(...)) -> dict[str, Any]:
+        raw = await file.read()
+        try:
+            text, meta = extract_text_in_memory(file.filename or "upload.txt", raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Could not parse file: {exc}")
+        red = redact_text(text)
+        return {
+            "text": text,
+            "meta": meta,
+            "redacted_counts": red.counts,
+            "redacted_total": red.total,
+            "stored_on_disk": False,
+        }
+
     # --- HTTP 402 Machine-to-Machine Gateway Endpoint ---
     @app.post("/v1/ask")
     def ask_402(
@@ -306,7 +354,9 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     ) -> Any:
         """Standard HTTP 402 Payment Required flow for AI agents and scripts."""
         if not x_zcash_invoice:
-            inv = _create_invoice_internal(req.tier_id, req.prompt, no_hash=req.no_hash)
+            inv = _create_invoice_internal(
+                req.tier_id, req.prompt, no_hash=req.no_hash, redact_secrets=req.redact_secrets
+            )
             return _payment_required_response(inv)
 
         inv = db.get_invoice(x_zcash_invoice.strip())
@@ -322,7 +372,9 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     # --- Browser UI Endpoints ---
     @app.post("/api/invoices")
     def create_invoice(req: CreateInvoiceRequest) -> dict[str, Any]:
-        return _create_invoice_internal(req.tier_id, req.prompt, no_hash=req.no_hash)
+        return _create_invoice_internal(
+            req.tier_id, req.prompt, no_hash=req.no_hash, redact_secrets=req.redact_secrets
+        )
 
     @app.get("/api/invoices/{invoice_id}")
     def get_invoice(invoice_id: str) -> dict[str, Any]:

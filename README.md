@@ -31,6 +31,8 @@ From a real live call recorded during Build Weekend:
 
 ## Architecture
 
+- `app/redactor.py` — Built-in **Zero-Leak Redactor** that locally strips API keys, private key blocks, passwords, Bearer tokens, Luhn-valid cards, IBANs, emails, and phones before anything leaves for Overpay.
+- `app/file_extract.py` — RAM-only file extractor (`PDF`, `TXT`, `MD`, `PY`, `JS`, `TS`, `JSON`, `YAML`, `CSV`, `LOG`, `ENV`, `TOML`, `SQL`) via `io.BytesIO` — uploaded files never touch disk.
 - `POST /v1/ask` — Machine-to-machine HTTP `402` gateway (`X-Zcash-Invoice` retry header).
 - `clients/zecdesk_client.py` — Minimal Python SDK handling `402 → pay → retry → 200`.
 - `examples/buyer_agent.py` — Autonomous buyer agent with per-call `--max-zec` budget cap (`--simulate` or live `BUYER_ZCASH_RPC_URL`).
