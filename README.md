@@ -111,5 +111,5 @@ Expected result: **`6 passed`** covering:
 
 ## Submitted Version & Demo
 - **Repository URL:** https://github.com/duesenbek/zecdesk
-- **Demo Video (Telegram Submission topic):** `<ADD_TELEGRAM_VIDEO_LINK>`
+- **Demo Video (Telegram Submission topic):** https://t.me/zcashkz/595/1509
 - **Commit Hash:** Provided in the submission form (`git rev-parse HEAD`).
