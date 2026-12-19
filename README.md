@@ -8,6 +8,14 @@
 - **Team:** Duisenbek Bekzat (Solo Developer)
 - **License:** MIT
 
+## Screenshots
+
+| Zero-Leak Redactor & RAM File Upload | ZIP-321 Testnet QR Invoice |
+| :---: | :---: |
+| ![Zero-Leak Redactor](docs/request-redactor.jpg) | ![ZIP-321 QR Invoice](docs/invoice-qr.jpg) |
+
+![Self-Funding Treasury](docs/treasury.jpg)
+
 ---
 
 ## Why ZecDesk?
