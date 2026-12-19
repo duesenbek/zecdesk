@@ -22,13 +22,13 @@ from app.zip321 import build_zip321_uri, make_qr_svg
 
 
 class CreateInvoiceRequest(BaseModel):
-    tier_id: str = "contract_audit"
+    tier_id: str = "ask"
     prompt: str = Field(min_length=5, max_length=12000)
     no_hash: bool = False
 
 
 class AskRequest(BaseModel):
-    tier_id: str = "contract_audit"
+    tier_id: str = "ask"
     prompt: str = Field(min_length=5, max_length=12000)
     no_hash: bool = False
 

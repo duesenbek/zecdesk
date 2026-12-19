@@ -24,6 +24,18 @@ class ServiceTier:
 # Flagship focus: Private Document Review (NDA, contracts, terms) — where zero-account
 # shielded privacy genuinely matters — plus 3 optional focused developer/analyst tasks.
 SERVICE_TIERS: dict[str, ServiceTier] = {
+    "ask": ServiceTier(
+        id="ask",
+        title="AI Request (HTTP 402)",
+        short_label="AI Request",
+        description="General-purpose metered AI query paid per call in shielded ZEC.",
+        price_usd=0.02,
+        estimated_cost_usd=0.01,
+        system_prompt=(
+            "You are a concise, accurate AI assistant answering a pay-per-request HTTP 402 API call. "
+            "Respond directly in clear Markdown without filler."
+        ),
+    ),
     "contract_audit": ServiceTier(
         id="contract_audit",
         title="Private Document & Contract Review",

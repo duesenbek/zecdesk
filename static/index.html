@@ -33,31 +33,28 @@
     <section id="view-request" class="view">
       <div class="intro">
         <h1>HTTP 402 AI, paid in Zcash.</h1>
-        <p class="lead">Private document review &amp; metered AI for humans and autonomous agents. No account, no email, no card.</p>
+        <p class="lead">One endpoint, flat $0.02/call in shielded ZEC. No account, no card, prompt purged from RAM.</p>
       </div>
 
       <div class="surface">
         <div class="section-row">
-          <span class="eyebrow">1. Task</span>
-          <span id="badge-rates" class="meta-text">—</span>
-        </div>
-        <div id="tier-grid" class="tier-chips" role="radiogroup" aria-label="Task type"></div>
-
-        <div class="section-row field-top">
-          <label class="eyebrow" for="prompt-input">2. Input</label>
-          <button id="btn-sample" class="link-btn" type="button">Load sample</button>
+          <label class="eyebrow" for="prompt-input">Prompt</label>
+          <span id="badge-rates" class="meta-text">$0.02 per call · —</span>
         </div>
         <textarea
           id="prompt-input"
           rows="5"
-          placeholder="Paste a confidential contract clause, NDA, code snippet, or question…"
+          placeholder="Ask anything — code, analysis, document check, translation…"
         ></textarea>
 
         <div class="submit-row">
-          <label class="privacy-toggle">
-            <input id="chk-no-hash" type="checkbox" />
-            <span>Zero-log mode (omit SHA-256 hash too)</span>
-          </label>
+          <div class="submit-left">
+            <label class="privacy-toggle">
+              <input id="chk-no-hash" type="checkbox" />
+              <span>Zero-log (omit SHA-256)</span>
+            </label>
+            <button id="btn-sample" class="link-btn" type="button">Sample</button>
+          </div>
           <button id="btn-create" class="btn btn-primary" type="button">Create 402 invoice</button>
         </div>
         <div id="create-error" class="inline-error hidden"></div>
@@ -133,8 +130,7 @@
 
 sdk = ZecDeskClient("http://127.0.0.1:8000")
 res = sdk.ask(
-    "Clause 8: Auto-renews annually unless canceled 60 days prior.",
-    tier_id="contract_audit",
+    "Explain the red flags in this auto-renewal clause...",
     no_hash=True,
     payer=my_zcash_wallet.pay_invoice,  # sends ZEC from zecd
 )

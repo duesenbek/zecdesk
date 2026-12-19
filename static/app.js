@@ -1,17 +1,9 @@
 let appConfig = null;
-let selectedTierId = null;
+let selectedTierId = "ask";
 let currentInvoice = null;
 
-const SAMPLES = {
-  contract_audit:
-    "Section 8. Auto-Renewal: This Agreement automatically renews for successive 12-month terms unless Customer gives written notice at least 60 days before renewal. Provider may modify pricing or Terms at any time with 7 days email notice.",
-  code_review:
-    "def login(user, pwd):\n    q = f\"SELECT id FROM users WHERE user='{user}' AND pwd='{pwd}'\"\n    return db.execute(q).fetchone()\nAPI_KEY = 'hardcoded-secret-123'",
-  translate_kz_ru_en:
-    "ZecDesk lets users and AI agents pay per request in shielded Zcash with no account, email, or credit card required.",
-  research_brief:
-    "Evaluate how autonomous AI agents can use HTTP 402 + shielded Zcash invoices to buy metered inference without credit cards.",
-};
+const SAMPLE_PROMPT =
+  "Review this clause in 3 bullets and flag the biggest risk: Agreement auto-renews annually unless canceled 60 days prior; provider may change pricing with 7 days email notice.";
 
 function $(id) { return document.getElementById(id); }
 function show(el) { if (el) el.classList.remove("hidden"); }
@@ -200,9 +192,10 @@ async function init() {
   opEl.textContent = appConfig.overpay_live ? "Overpay live" : "Demo mode";
   opEl.className = "status-pill " + (appConfig.overpay_live ? "is-live" : "is-sim");
   $("badge-network").textContent = appConfig.zecd_live ? `${appConfig.network} · zecd live` : `${appConfig.network}`;
-  $("badge-rates").textContent = `1 ZEC = $${appConfig.rates.zec_usd.toFixed(0)} · 1 USD = ${appConfig.rates.usd_kzt.toFixed(0)} ₸`;
+  const askTier = (appConfig.tiers || []).find((t) => t.id === "ask") || appConfig.tiers[0];
+  const priceText = askTier ? `$${askTier.price_usd.toFixed(2)} (~${Math.round(askTier.price_kzt)} ₸)` : "$0.02";
+  $("badge-rates").textContent = `${priceText} per call · 1 ZEC = $${appConfig.rates.zec_usd.toFixed(0)}`;
   if (!appConfig.demo_mode) hide($("btn-demo-pay"));
-  renderTiers();
   await loadTreasury();
 }
 
@@ -211,7 +204,7 @@ $("tab-api").onclick = () => switchTab("api");
 $("tab-treasury").onclick = () => switchTab("treasury");
 
 $("btn-sample").onclick = () => {
-  $("prompt-input").value = SAMPLES[selectedTierId] || SAMPLES.contract_audit;
+  $("prompt-input").value = SAMPLE_PROMPT;
 };
 
 $("btn-create").onclick = async () => {
@@ -298,8 +291,7 @@ $("btn-test-402").onclick = async () => {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      tier_id: "contract_audit",
-      prompt: "Sample clause for HTTP 402 payment challenge check.",
+      prompt: "Sample prompt for HTTP 402 payment challenge check.",
       no_hash: true,
     }),
   });

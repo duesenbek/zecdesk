@@ -167,6 +167,7 @@ textarea, input[type="text"] {
 textarea:focus, input[type="text"]:focus { outline: none; border-color: var(--ink); background: var(--white); }
 
 .submit-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.submit-left { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 
 .privacy-toggle {
   display: inline-flex;
