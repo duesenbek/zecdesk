@@ -18,6 +18,7 @@
 
       <nav class="nav" aria-label="Sections">
         <button id="tab-request" class="nav-link active" type="button">Request</button>
+        <button id="tab-api" class="nav-link" type="button">402 API</button>
         <button id="tab-treasury" class="nav-link" type="button">Treasury</button>
       </nav>
 
@@ -28,11 +29,11 @@
   </header>
 
   <main class="main">
-    <!-- TAB 1: REQUEST (Calm, single-column focus) -->
+    <!-- TAB 1: REQUEST -->
     <section id="view-request" class="view">
       <div class="intro">
-        <h1>Private AI, paid in Zcash.</h1>
-        <p class="lead">No account, no email, no card. Pay a single ZIP-321 invoice — your text stays in RAM only.</p>
+        <h1>HTTP 402 AI, paid in Zcash.</h1>
+        <p class="lead">Private document review &amp; metered AI for humans and autonomous agents. No account, no email, no card.</p>
       </div>
 
       <div class="surface">
@@ -49,17 +50,20 @@
         <textarea
           id="prompt-input"
           rows="5"
-          placeholder="Paste a contract clause, code snippet, question, or text to translate…"
+          placeholder="Paste a confidential contract clause, NDA, code snippet, or question…"
         ></textarea>
 
         <div class="submit-row">
-          <span class="meta-text">Only a SHA-256 hash is logged</span>
-          <button id="btn-create" class="btn btn-primary" type="button">Create invoice</button>
+          <label class="privacy-toggle">
+            <input id="chk-no-hash" type="checkbox" />
+            <span>Zero-log mode (omit SHA-256 hash too)</span>
+          </label>
+          <button id="btn-create" class="btn btn-primary" type="button">Create 402 invoice</button>
         </div>
         <div id="create-error" class="inline-error hidden"></div>
       </div>
 
-      <!-- Invoice appears cleanly only after creation -->
+      <!-- Invoice card -->
       <div id="checkout-active" class="surface invoice-card hidden">
         <div class="section-row">
           <span class="eyebrow">Invoice <span id="inv-id" class="mono muted">—</span></span>
@@ -73,6 +77,7 @@
             <div id="inv-fiat" class="price-sub">$0.00 · 0 ₸</div>
             <div class="inv-meta-line"><span>Memo</span> <code id="inv-memo">—</code></div>
             <div class="inv-meta-line"><span>Hash</span> <code id="inv-hash">—</code></div>
+            <div class="inv-meta-line"><span>Expires</span> <code id="inv-exp">—</code></div>
             <div class="uri-row">
               <input id="inv-uri" type="text" readonly aria-label="ZIP-321 URI" />
               <button id="btn-copy-uri" class="btn btn-soft" type="button">Copy</button>
@@ -98,7 +103,7 @@
         <div id="checkout-error" class="inline-error hidden"></div>
       </div>
 
-      <!-- Output appears cleanly only after run -->
+      <!-- Output card -->
       <div id="result-box" class="surface result-card hidden">
         <div class="section-row">
           <div class="result-meta">
@@ -112,12 +117,55 @@
       </div>
     </section>
 
-    <!-- TAB 2: TREASURY (Cleanly separated business dashboard) -->
+    <!-- TAB 2: HTTP 402 API (Machine-to-Machine) -->
+    <section id="view-api" class="view hidden">
+      <div class="intro">
+        <h1>For AI agents &amp; scripts.</h1>
+        <p class="lead">One endpoint: <code>POST /v1/ask</code>. Returns <code>402 Payment Required</code> with a ZIP-321 Zcash invoice. Pay, retry with <code>X-Zcash-Invoice</code>, receive the answer.</p>
+      </div>
+
+      <div class="surface">
+        <div class="section-row">
+          <span class="eyebrow">Python SDK (clients/zecdesk_client.py)</span>
+          <button id="btn-test-402" class="btn btn-primary btn-sm" type="button">Test live 402 handshake</button>
+        </div>
+        <pre class="code-block"><code>from clients.zecdesk_client import ZecDeskClient
+
+sdk = ZecDeskClient("http://127.0.0.1:8000")
+res = sdk.ask(
+    "Clause 8: Auto-renews annually unless canceled 60 days prior.",
+    tier_id="contract_audit",
+    no_hash=True,
+    payer=my_zcash_wallet.pay_invoice,  # sends ZEC from zecd
+)
+print(res["result_markdown"])</code></pre>
+        <div id="test-402-out" class="hidden">
+          <div class="section-row" style="margin-top: 14px;">
+            <span class="eyebrow">Live response from POST /v1/ask</span>
+            <span class="state-pill is-warn">HTTP 402</span>
+          </div>
+          <pre id="test-402-json" class="code-block"><code></code></pre>
+        </div>
+      </div>
+
+      <div class="surface">
+        <div class="section-row">
+          <span class="eyebrow">Autonomous buyer agent</span>
+        </div>
+        <pre class="code-block"><code># Simulation mode (no wallet needed):
+python examples/buyer_agent.py --simulate
+
+# Live zecd wallet mode (hard per-call ZEC budget cap):
+python examples/buyer_agent.py --max-zec 0.002</code></pre>
+      </div>
+    </section>
+
+    <!-- TAB 3: TREASURY -->
     <section id="view-treasury" class="view hidden">
       <div class="intro intro-row">
         <div>
           <h1>Treasury</h1>
-          <p class="lead">Revenue in ZEC versus actual Overpay inference spend.</p>
+          <p class="lead">ZEC revenue vs. Overpay inference cost, with closed auto-reload guardrails.</p>
         </div>
         <button id="btn-refresh-treasury" class="btn btn-soft" type="button">Refresh</button>
       </div>
@@ -159,7 +207,10 @@
             <span class="eyebrow">Standing ZEC reload address</span>
             <code id="allowance-addr">Not connected</code>
           </div>
-          <button id="btn-quote-reload" class="btn btn-soft" type="button">Quote $5 reload</button>
+          <div class="allowance-btns">
+            <button id="btn-quote-reload" class="btn btn-soft" type="button">Quote $5 reload</button>
+            <button id="btn-check-reload" class="btn btn-outline btn-sm" type="button">Check auto-reload</button>
+          </div>
         </div>
         <div id="reload-quote-out" class="quote-out mono hidden"></div>
       </div>
@@ -192,8 +243,8 @@
   </main>
 
   <footer class="footer">
-    <span>ZecDesk · Zcash Build Weekend</span>
-    <span>ZIP-321 &amp; Overpay Inference API</span>
+    <span>ZecDesk. · Zcash Build Weekend</span>
+    <span>HTTP 402 · ZIP-321 · Overpay Inference API</span>
   </footer>
 
   <script src="/static/app.js"></script>

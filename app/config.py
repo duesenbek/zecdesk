@@ -21,68 +21,75 @@ class ServiceTier:
     system_prompt: str
 
 
+# Flagship focus: Private Document Review (NDA, contracts, terms) — where zero-account
+# shielded privacy genuinely matters — plus 3 optional focused developer/analyst tasks.
 SERVICE_TIERS: dict[str, ServiceTier] = {
     "contract_audit": ServiceTier(
         id="contract_audit",
-        title="Contract & Terms Red-Flag Audit",
-        short_label="Contract Audit",
-        description="Spots hidden fees, lock-in clauses, data-sharing traps, and missing protections.",
+        title="Private Document & Contract Review",
+        short_label="Document Review",
+        description="Spots auto-renewal traps, unilateral terms, hidden fees, and missing protections.",
         price_usd=0.25,
-        estimated_cost_usd=0.02,
+        estimated_cost_usd=0.015,
         system_prompt=(
-            "You are a careful contract reviewer. Analyze the text below and return concise Markdown with:\n"
-            "1. **Summary** (2 lines)\n"
-            "2. **Red Flags** (bullet list with severity: High/Medium/Low)\n"
-            "3. **Questions to Ask Before Signing** (3 bullets)\n"
-            "4. **Plain-Language Verdict**\n"
-            "Add a brief note that this is informational, not legal advice."
+            "You are a careful contract reviewer. Analyze the document text below and return concise Markdown:\n"
+            "### Summary\n(2 lines)\n"
+            "### Red Flags\n(bullet list with severity: High / Medium / Low)\n"
+            "### Questions Before Signing\n(3 concrete bullets)\n"
+            "### Verdict\n(1 short paragraph)\n"
+            "End with: *Informational review only, not legal advice.*"
         ),
     ),
     "code_review": ServiceTier(
         id="code_review",
         title="Private Code Security Review",
         short_label="Code Audit",
-        description="Finds injection risks, secret leaks, auth bugs, and concrete patches without account tracking.",
+        description="Finds injection risks, secret leaks, auth bugs, and concrete fixes.",
         price_usd=0.35,
-        estimated_cost_usd=0.03,
+        estimated_cost_usd=0.025,
         system_prompt=(
-            "You are a security-focused code reviewer. Review the code snippet below and return concise Markdown:\n"
-            "1. **Overall Risk** (Low / Medium / High)\n"
-            "2. **Findings** (issue, line/area, impact, fix)\n"
-            "3. **Hardened Example** (short fixed snippet if applicable)\n"
-            "Be direct and technical."
+            "You are a security-focused code reviewer. Review the snippet below and return concise Markdown:\n"
+            "### Risk Level\n(Low / Medium / High)\n"
+            "### Findings\n(bullet list: issue, impact, fix)\n"
+            "### Hardened Snippet\n(short fixed code block if relevant)"
         ),
     ),
     "translate_kz_ru_en": ServiceTier(
         id="translate_kz_ru_en",
-        title="Technical Translator (EN / RU / KZ)",
+        title="Technical Translation (EN / RU / KZ)",
         short_label="EN/RU/KZ Translate",
-        description="Clean localization for docs, pitches, and UI copy across English, Russian, and Kazakh.",
+        description="Accurate localization across English, Russian, and Kazakh.",
         price_usd=0.15,
-        estimated_cost_usd=0.015,
+        estimated_cost_usd=0.01,
         system_prompt=(
-            "You are a technical translator fluent in English, Russian, and Kazakh.\n"
-            "Detect the input language. Produce natural, accurate translations into the other two languages "
-            "(if Kazakh/Russian -> provide English + the other; if English -> provide Russian and Kazakh).\n"
-            "Preserve technical terms, code identifiers, and markdown formatting."
+            "You are a technical translator fluent in English, Russian, and Kazakh. "
+            "Detect the input language and produce accurate translations into the other two languages. "
+            "Preserve technical terms, identifiers, and Markdown formatting."
         ),
     ),
     "research_brief": ServiceTier(
         id="research_brief",
         title="Executive Research Brief",
         short_label="Research Brief",
-        description="Turns messy notes or a market question into a structured 1-page action brief.",
+        description="Turns raw notes or questions into a structured action brief.",
         price_usd=0.40,
-        estimated_cost_usd=0.035,
+        estimated_cost_usd=0.03,
         system_prompt=(
-            "You are an analyst writing a crisp executive brief. Using the prompt below, return Markdown with:\n"
-            "1. **Bottom Line Up Front** (2-3 sentences)\n"
-            "2. **Key Takeaways** (4-5 bullets)\n"
-            "3. **Risks & Blind Spots** (2-3 bullets)\n"
-            "4. **Recommended Next Steps** (3 concrete actions)"
+            "You are an analyst writing a crisp executive brief. Return Markdown:\n"
+            "### Bottom Line\n(2 sentences)\n"
+            "### Key Takeaways\n(4 concise bullets)\n"
+            "### Risks\n(2 bullets)\n"
+            "### Next Steps\n(3 concrete actions)"
         ),
     ),
 }
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
 @dataclass(frozen=True)
@@ -93,8 +100,16 @@ class Settings:
     overpay_listing_id: str = os.getenv(
         "OVERPAY_INFERENCE_LISTING_ID", "7d695e95-6c9c-5a26-a685-57fec7f8bfad"
     ).strip()
+
+    # Safety & self-funding limits
     session_spend_cap_usd: float = float(os.getenv("SESSION_SPEND_CAP_USD", "2.50"))
     auto_reload_threshold_cents: int = int(os.getenv("AUTO_RELOAD_THRESHOLD_CENTS", "200"))
+    reload_amount_zec: float = float(os.getenv("RELOAD_AMOUNT_ZEC", "0.005"))
+    reload_max_zec_per_day: float = float(os.getenv("RELOAD_MAX_ZEC_PER_DAY", "0.02"))
+    reload_max_count_per_day: int = int(os.getenv("RELOAD_MAX_COUNT_PER_DAY", "2"))
+
+    # Invoice / Zcash settings
+    invoice_ttl_seconds: int = int(os.getenv("INVOICE_TTL_SECONDS", "900"))
     zcash_network: str = os.getenv("ZCASH_NETWORK", "testnet").strip().lower()
     zcash_merchant_address: str = os.getenv(
         "ZCASH_MERCHANT_ADDRESS",
@@ -102,7 +117,10 @@ class Settings:
     ).strip()
     zcash_rpc_url: str = os.getenv("ZCASH_RPC_URL", "").strip()
     zcash_required_confirmations: int = int(os.getenv("ZCASH_REQUIRED_CONFIRMATIONS", "1"))
-    default_zec_usd_rate: float = float(os.getenv("DEFAULT_ZEC_USD_RATE", "42.00"))
+    demo_mode: bool = _env_bool("DEMO_MODE", True)
+
+    # Exchange rate fallbacks
+    default_zec_usd_rate: float = float(os.getenv("DEFAULT_ZEC_USD_RATE", "680.00"))
     default_usd_kzt_rate: float = float(os.getenv("DEFAULT_USD_KZT_RATE", "510.00"))
 
     @property

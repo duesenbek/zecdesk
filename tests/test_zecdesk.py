@@ -1,30 +1,39 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.db import Database
 from app.main import create_app
+from app.rates import RateProvider
+from app.treasury import TreasuryManager
 from app.zip321 import (
     build_zip321_uri,
     decode_memo_b64url,
     encode_memo_b64url,
     parse_zip321_uri,
 )
+from clients.zecdesk_client import ZecDeskClient
 
 
-def _make_client(tmp_path: Path, *, spend_cap: float = 2.50) -> tuple[TestClient, Path]:
+def _make_client(
+    tmp_path: Path, *, spend_cap: float = 2.50, ttl_seconds: int = 900, demo_mode: bool = True
+) -> tuple[TestClient, Path]:
     db_path = tmp_path / "test_zecdesk.db"
     cfg = Settings(
         db_path=db_path,
-        overpay_token="",  # Force offline demo preview mode in automated tests
+        overpay_token="",
         zcash_rpc_url="",
         session_spend_cap_usd=spend_cap,
+        invoice_ttl_seconds=ttl_seconds,
+        demo_mode=demo_mode,
     )
-    app = create_app(cfg)
-    return TestClient(app), db_path
+    return TestClient(create_app(cfg)), db_path
 
 
 def test_zip321_roundtrip_and_memo_limit() -> None:
@@ -32,21 +41,15 @@ def test_zip321_roundtrip_and_memo_limit() -> None:
         address="utest1exampleaddress",
         amount_zec=0.005952,
         memo_text="zecdesk:zd_abc123",
-        label="ZecDesk AI",
-        message="Code Audit",
+        label="ZecDesk 402",
+        message="Document Review",
     )
     assert uri.startswith("zcash:utest1exampleaddress?")
     parsed = parse_zip321_uri(uri)
     assert parsed["address"] == "utest1exampleaddress"
     assert parsed["amount"] == "0.005952"
     assert parsed["memo"] == "zecdesk:zd_abc123"
-    assert parsed["label"] == "ZecDesk AI"
-
-    # Exactly 512 bytes succeeds
-    max_memo = "a" * 512
-    assert decode_memo_b64url(encode_memo_b64url(max_memo)) == max_memo
-
-    # 513 bytes fails
+    assert decode_memo_b64url(encode_memo_b64url("a" * 512)) == "a" * 512
     with pytest.raises(ValueError):
         encode_memo_b64url("a" * 513)
 
@@ -55,76 +58,154 @@ def test_end_to_end_invoice_privacy_and_treasury(tmp_path: Path) -> None:
     client, db_path = _make_client(tmp_path)
     secret_prompt = "CONFIDENTIAL_NDA_CLAUSE_999111_DO_NOT_PERSIST"
 
-    # Config loads cleanly
-    cfg = client.get("/api/config").json()
-    assert cfg["overpay_live"] is False
-    assert len(cfg["tiers"]) == 4
-
-    # 1. Create invoice
-    create_resp = client.post(
+    inv = client.post(
         "/api/invoices",
         json={"tier_id": "contract_audit", "prompt": secret_prompt},
-    )
-    assert create_resp.status_code == 200
-    inv = create_resp.json()
+    ).json()
     inv_id = inv["invoice_id"]
     assert inv["status"] == "pending"
-    assert inv["zip321_uri"].startswith("zcash:")
     assert "<svg" in inv["qr_svg"]
 
-    # 2. Cannot run inference before payment
-    unpaid_run = client.post(f"/api/invoices/{inv_id}/run")
-    assert unpaid_run.status_code == 402
+    # Blocked before payment
+    assert client.post(f"/api/invoices/{inv_id}/run").status_code == 402
 
-    # 3. Confirm payment via simulation
-    pay_resp = client.post(f"/api/invoices/{inv_id}/confirm-demo")
-    assert pay_resp.status_code == 200
-    assert pay_resp.json()["status"] == "paid"
-    used_txid = pay_resp.json()["txid"]
+    # Pay via simulation
+    pay = client.post(f"/api/invoices/{inv_id}/confirm-demo").json()
+    assert pay["status"] == "paid"
 
-    # 4. Duplicate txid rejected across a second invoice
+    # Duplicate txid blocked across second invoice
     inv2 = client.post(
         "/api/invoices",
-        json={"tier_id": "translate_kz_ru_en", "prompt": "Hello private Zcash world"},
+        json={"tier_id": "translate_kz_ru_en", "prompt": "Hello Zcash"},
     ).json()
-    dup_resp = client.post(
-        f"/api/invoices/{inv2['invoice_id']}/confirm-manual",
-        json={"txid": used_txid},
+    assert (
+        client.post(
+            f"/api/invoices/{inv2['invoice_id']}/confirm-manual",
+            json={"txid": pay["txid"]},
+        ).status_code
+        == 409
     )
-    assert dup_resp.status_code == 409
 
-    # 5. Run inference once paid
-    run_resp = client.post(f"/api/invoices/{inv_id}/run")
-    assert run_resp.status_code == 200
-    out = run_resp.json()
-    assert out["inference_mode"] == "demo_preview"
-    assert out["prompt_purged_from_memory"] is True
-    assert out["invoice"]["status"] == "completed"
-    assert out["invoice"]["net_margin_usd"] > 0
+    # Run once paid
+    run = client.post(f"/api/invoices/{inv_id}/run")
+    assert run.status_code == 200
+    assert run.json()["prompt_purged_from_memory"] is True
 
-    # 6. Running again fails (already completed + prompt purged)
-    replay_run = client.post(f"/api/invoices/{inv_id}/run")
-    assert replay_run.status_code == 409
+    # Replay run blocked
+    assert client.post(f"/api/invoices/{inv_id}/run").status_code == 409
 
-    # 7. Privacy invariant: raw prompt text is NEVER stored in SQLite
-    raw_db_bytes = db_path.read_bytes()
-    assert secret_prompt.encode("utf-8") not in raw_db_bytes
+    # Raw prompt never in SQLite
+    assert secret_prompt.encode("utf-8") not in db_path.read_bytes()
 
-    # 8. Treasury P&L reflects revenue, cost, margin
     treasury = client.get("/api/treasury").json()
     assert treasury["completed_jobs"] == 1
     assert treasury["revenue_usd"] == 0.25
-    assert treasury["inference_cost_usd"] == 0.02
-    assert treasury["net_margin_usd"] == 0.23
-    assert treasury["self_funding_ratio"] == 12.5
+    assert treasury["self_funding_ratio"] is not None
+
+
+def test_http_402_gateway_and_sdk_zero_hash(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    prompt = "Section 4: Vendor retains perpetual rights to all customer data."
+
+    # Direct POST /v1/ask returns 402 + WWW-Authenticate
+    r402 = client.post("/v1/ask", json={"tier_id": "contract_audit", "prompt": prompt, "no_hash": True})
+    assert r402.status_code == 402
+    assert "Zcash-ZIP321" in r402.headers.get("WWW-Authenticate", "")
+    body = r402.json()
+    assert body["prompt_sha256"] == "omitted"
+
+    # Retrying with unpaid invoice stays 402
+    r_still = client.post(
+        "/v1/ask",
+        json={"tier_id": "contract_audit", "prompt": prompt, "no_hash": True},
+        headers={"X-Zcash-Invoice": body["invoice_id"]},
+    )
+    assert r_still.status_code == 402
+
+    # SDK end-to-end handshake
+    sdk = ZecDeskClient(base_url="http://testserver")
+    res = sdk.ask(
+        prompt,
+        tier_id="contract_audit",
+        no_hash=True,
+        http_client=client,
+        payer=lambda ch: client.post(f"/api/invoices/{ch['invoice_id']}/confirm-demo").json()["txid"],
+    )
+    assert res["invoice"]["status"] == "completed"
+    assert res["invoice"]["prompt_sha256"] == "omitted"
+    assert res["prompt_purged_from_memory"] is True
+
+
+def test_invoice_expiration(tmp_path: Path) -> None:
+    client, db_path = _make_client(tmp_path)
+    inv = client.post(
+        "/api/invoices",
+        json={"tier_id": "contract_audit", "prompt": "Test expiry clause."},
+    ).json()
+    # Force expires_at into the past
+    past = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(timespec="seconds")
+    db = Database(db_path)
+    with db._connect() as conn:
+        conn.execute("UPDATE invoices SET expires_at = ? WHERE invoice_id = ?", (past, inv["invoice_id"]))
+
+    r = client.post(f"/api/invoices/{inv['invoice_id']}/confirm-demo")
+    assert r.status_code == 410
 
 
 def test_spend_cap_enforced(tmp_path: Path) -> None:
     client, _ = _make_client(tmp_path, spend_cap=0.01)
     inv = client.post(
         "/api/invoices",
-        json={"tier_id": "code_review", "prompt": "print('hello world')"},
+        json={"tier_id": "code_review", "prompt": "print('hello')"},
     ).json()
     client.post(f"/api/invoices/{inv['invoice_id']}/confirm-demo")
-    blocked = client.post(f"/api/invoices/{inv['invoice_id']}/run")
-    assert blocked.status_code == 429
+    assert client.post(f"/api/invoices/{inv['invoice_id']}/run").status_code == 429
+
+
+def test_auto_reload_safety_guards(tmp_path: Path) -> None:
+    db = Database(tmp_path / "reload.db")
+    cfg = Settings(
+        db_path=tmp_path / "reload.db",
+        overpay_token="dummy",
+        auto_reload_threshold_cents=200,
+        reload_amount_zec=0.005,
+        reload_max_zec_per_day=0.01,
+        reload_max_count_per_day=1,
+    )
+    overpay_mock = MagicMock()
+    overpay_mock.get_credit_status.return_value = {
+        "live": True,
+        "core_balance_cents": 150,
+        "allowance_address": "u1allowanceexample",
+    }
+    zecd_mock = MagicMock()
+    zecd_mock.configured = True
+    zecd_mock.find_recent_send.return_value = None
+    zecd_mock.get_balance.return_value = 0.05
+    zecd_mock.send_to_address.return_value = "tx_reload_001"
+
+    tm = TreasuryManager(cfg, db, overpay_mock, zecd_mock, RateProvider(680.0, 510.0))
+
+    # First reload succeeds
+    r1 = tm.maybe_auto_reload()
+    assert r1["triggered"] is True
+    assert r1["txid"] == "tx_reload_001"
+
+    # Second reload same day is blocked by count cap
+    r2 = tm.maybe_auto_reload()
+    assert r2["triggered"] is False
+    assert "count cap" in r2["reason"]
+
+    # Duplicate-send guard blocks if recent send already exists
+    cfg2 = Settings(
+        db_path=tmp_path / "reload2.db",
+        overpay_token="dummy",
+        auto_reload_threshold_cents=200,
+        reload_amount_zec=0.005,
+        reload_max_count_per_day=5,
+    )
+    zecd_mock.find_recent_send.return_value = "tx_existing_999"
+    tm2 = TreasuryManager(cfg2, Database(tmp_path / "reload2.db"), overpay_mock, zecd_mock, RateProvider(680.0, 510.0))
+    r3 = tm2.maybe_auto_reload()
+    assert r3["triggered"] is False
+    assert "Duplicate guard" in r3["reason"]

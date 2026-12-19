@@ -1,117 +1,105 @@
-# ZecDesk
+# ZecDesk.
 
-**Self-funding, account-free AI micro-service paid in shielded Zcash (ZIP-321) and powered by Overpay's Inference API.**
+**HTTP 402 Payment Required AI Gateway paid in shielded Zcash (ZIP-321) and powered by Overpay's Inference API.**
 
 - **Primary Track:** Track I — Payments, Finance & Commerce
 - **Sponsor Challenge:** Overpay Challenge — Open for Business
+- **Repository:** https://github.com/duesenbek/zecdesk
 - **Team:** Duisenbek Bekzat (Solo Developer)
 - **License:** MIT
 
 ---
 
-## Problem & Solution
+## Why ZecDesk?
 
-**Who this is for:** Developers, founders, freelancers, and students (including Kazakhstan users seeing live KZT pricing) who want quick AI document audits, code security reviews, EN/RU/KZ translations, or research briefs without creating accounts, sharing emails, or linking credit cards.
+AI agents and privacy-sensitive users shouldn't need a credit card, email, or persistent account to pay for one-off intelligence.
 
-**What ZecDesk solves:**
-1. **No subscription or identity friction:** Users pick a task, paste text, and pay a micro-invoice in ZEC via a standard **ZIP-321 payment URI & QR code**.
-2. **Real prompt minimization:** User text lives only in RAM while pending and is immediately purged after the response is returned. Only a SHA-256 hash and billing metadata are recorded in SQLite.
-3. **Self-funding unit economics (Overpay Open for Business):** Each completed job records exact revenue (`USD`, `KZT`, `ZEC`), Overpay inference cost, net margin, remaining session spend cap, and the live **standing ZEC allowance reload address** (`GET /api/v1/merchant_credits/allowance_address`).
+ZecDesk brings **HTTP `402 Payment Required`** to Zcash:
+1. A human (browser) or autonomous agent (`POST /v1/ask`) requests a **Private Document Review** (or code audit / translation / research brief).
+2. ZecDesk returns **`402 Payment Required`** with a `WWW-Authenticate: Zcash-ZIP321` header, fresh shielded address (when `zecd` is connected), expiry timestamp, QR code, and `amount_zec`.
+3. Once paid, ZecDesk executes the request via **Overpay's live Inference API**, returns the answer, and **purges the prompt from RAM immediately** (plus an optional **zero-log mode** that omits even the SHA-256 hash).
+4. **Closed Self-Funding Loop:** Earned ZEC stays in the server's own wallet; when Overpay Core credits dip below `AUTO_RELOAD_THRESHOLD_CENTS`, `TreasuryManager` sends ZEC to the account's **standing allowance address** with daily count caps, ZEC caps, and `listtransactions` duplicate-send protection.
 
-### What works now
-- 4 priced AI tasks with live `USD` / `KZT` / `ZEC` conversion (CoinGecko live ZEC/USD with `.env` fallback).
-- Standards-compliant **ZIP-321 URI** generation with unpadded base64url memo encoding and 512-byte UTF-8 validation (`app/zip321.py`), plus inline SVG QR code rendering.
-- Payment flow supporting:
-  - **Live `zecd` JSON-RPC mode** (`z_getaddressforaccount 0` + `listsinceblock` matching by `diversifier_index` and deduplicating `txid`).
-  - **Manual testnet `txid` confirmation** with cross-invoice replay protection.
-  - **Clearly labeled Demo/Simulation mode** so reviewers can verify the flow without running a node or spending real ZEC.
-- **Overpay Inference API integration** (`overpay` Python SDK) + live Core Credits check + `$5.00` reload quote endpoint (`POST /api/v1/merchant_credits/load/zcash`), with a clearly labeled `demo_preview` fallback when `OVERPAY_TOKEN` is unset.
-- **Hard session spend cap** (`SESSION_SPEND_CAP_USD`) that blocks further inference calls with HTTP `429` when reached.
-- Automated `pytest` suite covering ZIP-321 encoding/limits, end-to-end payment/replay protection, privacy (prompt never stored in SQLite), and spend-cap enforcement.
+### Verified Live Economics (Overpay Inference API)
+From a real live call recorded during Build Weekend:
+- **Order ID:** `66152a1b-1eb5-4ce0-ac44-2e57cbaaf54a` (`OVERPAY_LIVE`)
+- **Invoice Price:** `$0.25`
+- **Actual Measured Overpay Cost:** `$0.0100`
+- **Net Margin:** `$0.2400` (**25× self-funding ratio**)
 
 ---
 
-## Zcash Integration & Privacy Architecture
+## Architecture
 
-- **Tools & Protocols:** ZIP-321 (`zcash:` payment URIs with base64url memos), optional `zecd` light-wallet JSON-RPC (`https://zecd.org`), Overpay Python SDK (`overpay`), Overpay Merchant Credits API.
-- **Network:** Testnet by default (`ZCASH_NETWORK=testnet`). Supports live mainnet or testnet via `.env`.
-
-### Guarantees vs. Trust Assumptions
-- **Provided by Zcash:** Shielded transaction privacy (sender, amount, and memo remain encrypted on-chain when using shielded addresses) and settlement finality once confirmed.
-- **Enforced by ZecDesk:** Ephemeral RAM-only prompt handling, SHA-256 commitment logging, duplicate-`txid` replay protection, per-invoice `diversifier_index` matching in `zecd` mode, and `SESSION_SPEND_CAP_USD` enforcement.
-- **Depends on third parties / operator:** The server operator receives the prompt in memory to forward it to Overpay's Inference API; Overpay processes the inference request and manages prepaid Core credits; CoinGecko is optionally queried for ZEC/USD pricing.
-- **Simulated when unconfigured:** Without `OVERPAY_TOKEN`, inference returns a clearly labeled `DEMO PREVIEW`. Without `ZCASH_RPC_URL`, payments can be tested with the clearly labeled `SIMULATION` button or manual testnet `txid` entry.
+- `POST /v1/ask` — Machine-to-machine HTTP `402` gateway (`X-Zcash-Invoice` retry header).
+- `clients/zecdesk_client.py` — Minimal Python SDK handling `402 → pay → retry → 200`.
+- `examples/buyer_agent.py` — Autonomous buyer agent with per-call `--max-zec` budget cap (`--simulate` or live `BUYER_ZCASH_RPC_URL`).
+- `app/zip321.py` — ZIP-321 URI encoder/parser with unpadded base64url memo and 512-byte UTF-8 check + SVG QR.
+- `app/zecd_client.py` — `zecd` JSON-RPC client (`z_getaddressforaccount`, `listsinceblock` matching by `diversifier_index`, `0-conf` seen vs confirmed, underpayment check, `listtransactions` anti-double-pay, `sendtoaddress`).
+- `app/treasury.py` — Closed self-funding auto-reload engine with daily ZEC/count caps.
+- `app/db.py` — SQLite ledger storing billing metadata only (never prompt or response text; optional `no_hash` omits even SHA-256).
 
 ---
 
-## Installation & Running
+## Guarantees vs. Trust Assumptions
 
-### Prerequisites
-- Python 3.10+ (tested on Python 3.12.8 on Windows)
+- **Guaranteed by Zcash:** Shielded transaction privacy (sender, amount, memo encrypted on-chain for shielded addresses) and settlement finality once confirmed.
+- **Enforced by ZecDesk:** RAM-only prompt vault purged on completion, optional zero-log mode (`no_hash=True`), invoice expiry (`410 Gone`), duplicate-`txid` replay protection (`409 Conflict`), session spend cap (`429`), and daily auto-reload caps.
+- **Depends on operator / third parties:** The server holds the prompt in RAM briefly to forward it to Overpay's Inference API; Overpay executes model inference and manages Core credits; CoinGecko provides optional live ZEC/USD rates.
+- **Simulated when unconfigured:** Without `OVERPAY_TOKEN`, inference runs in clearly labeled `demo_preview` mode. Without `ZCASH_RPC_URL`, payments can be verified manually by testnet `txid` or via `DEMO_MODE=1` simulation.
 
-### Setup
+---
+
+## Quick Start
+
 ```bash
 git clone https://github.com/duesenbek/zecdesk.git
 cd zecdesk
 pip install -r requirements.txt
-cp .env.example .env   # On Windows PowerShell: Copy-Item .env.example .env
-```
-
-### Configuration (`.env`)
-Leave keys blank to run safely in demo/preview mode, or fill in your own credentials (never commit `.env`):
-```env
-OVERPAY_TOKEN=<your-overpay-developer-key>
-OVERPAY_BASE_URL=https://overpay.com
-OVERPAY_INFERENCE_LISTING_ID=7d695e95-6c9c-5a26-a685-57fec7f8bfad
-SESSION_SPEND_CAP_USD=2.50
-AUTO_RELOAD_THRESHOLD_CENTS=200
-ZCASH_NETWORK=testnet
-ZCASH_MERCHANT_ADDRESS=<your-testnet-or-mainnet-u1-address>
-ZCASH_RPC_URL=
-```
-
-### Run the app
-```bash
+cp .env.example .env   # PowerShell: Copy-Item .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
-Open `http://127.0.0.1:8000`.
+
+Open `http://127.0.0.1:8000` (tabs: **Request**, **402 API**, **Treasury**).
+
+### Run the autonomous buyer agent
+```bash
+python examples/buyer_agent.py --simulate
+```
+
+### Docker
+```bash
+docker compose up --build
+```
+Uncomment the `zecd` service in `docker-compose.yml` and set `ZCASH_RPC_URL` when attaching a live Zebra + `zecd` node.
 
 ---
 
 ## Testing
 
-Run the automated test suite:
 ```bash
 python -m pytest -v
 ```
-Expected result: `3 passed` (covers ZIP-321 roundtrip and 512-byte limit, full create -> unpaid 402 -> pay -> duplicate txid 409 -> run -> replay 409 -> SQLite privacy check -> treasury P&L, and 429 spend-cap enforcement).
-
-### Reproducing the core demo manually
-1. Select a task (e.g., **Contract & Terms Red-Flag Audit**).
-2. Click **Insert sample input** and **Generate ZIP-321 Invoice**.
-3. Inspect the generated QR code, `zcash:` URI, memo tag, and prompt SHA-256 hash.
-4. Click **Simulate Payment (Demo)** (or paste a testnet `txid`, or pay the fresh `zecd` address if configured).
-5. Click **Run AI Task via Overpay** and review the returned output, revenue/cost/margin line, and **Prompt purged from RAM** badge.
-6. Check the **Self-Funding Treasury Dashboard** below for updated P&L, self-funding ratio, and spend-cap meter.
+Expected result: **`6 passed`** covering:
+- ZIP-321 roundtrip & 512-byte memo limit
+- Full invoice lifecycle, duplicate-`txid` replay guard (`409`), SQLite privacy invariant
+- HTTP `402 Payment Required` handshake + `ZecDeskClient` SDK + `no_hash=True` zero-log mode
+- Invoice expiration (`410 Gone`)
+- Session spend cap (`429`)
+- Closed auto-reload daily count cap and duplicate-send guard (mocked `zecd` RPC)
 
 ---
 
-## Limitations
-- Prompts held in RAM are lost if the server restarts before a paid invoice runs.
-- Live payment polling requires a running `zecd` light-wallet instance connected via `ZCASH_RPC_URL`.
-- Automatic credit top-up (`sendtoaddress`) is exposed as a quote + allowance address workflow rather than unattended hot-wallet broadcasting, for safety during weekend testing.
-- KZT prices are display conversions calculated in ZEC, not fiat KZT settlement.
-
----
-
-## Existing Work, Licenses & AI Assistance
-- All ZecDesk application code was created during Zcash Build Weekend (December 19–20, 2026).
+## Limitations & Attribution
+- Live automatic on-chain payment detection and auto-reload require a running `zecd` wallet server (`ZCASH_RPC_URL`).
+- Prompts held in RAM are cleared if the server restarts before a paid invoice runs.
+- KZT figures are display conversions settled in ZEC, not fiat KZT settlement.
+- Built during Zcash Build Weekend (December 19–20, 2026) with AI coding assistant help; reviewed and tested locally.
 - Third-party packages: FastAPI, Uvicorn, HTTPX, Pydantic, python-dotenv, `overpay`, `qrcode`, Pillow, pytest.
-- Built with assistance from an AI coding agent (architecture, scaffolding, tests, and documentation); reviewed and tested locally.
 
 ---
 
 ## Submitted Version & Demo
 - **Repository URL:** https://github.com/duesenbek/zecdesk
 - **Demo Video (Telegram Submission topic):** `<ADD_TELEGRAM_VIDEO_LINK>`
-- **Exact Commit Hash:** Provided in the official submission form (`git rev-parse HEAD`).
+- **Commit Hash:** Provided in the submission form (`git rev-parse HEAD`).

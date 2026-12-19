@@ -8,9 +8,9 @@ const SAMPLES = {
   code_review:
     "def login(user, pwd):\n    q = f\"SELECT id FROM users WHERE user='{user}' AND pwd='{pwd}'\"\n    return db.execute(q).fetchone()\nAPI_KEY = 'hardcoded-secret-123'",
   translate_kz_ru_en:
-    "ZecDesk lets users pay for private AI tasks using shielded Zcash with no account, email, or credit card required.",
+    "ZecDesk lets users and AI agents pay per request in shielded Zcash with no account, email, or credit card required.",
   research_brief:
-    "Evaluate whether student developers in Kazakhstan can launch sustainable micro-SaaS AI tools accepting ZEC payments via ZIP-321 and Overpay Inference API.",
+    "Evaluate how autonomous AI agents can use HTTP 402 + shielded Zcash invoices to buy metered inference without credit cards.",
 };
 
 function $(id) { return document.getElementById(id); }
@@ -74,43 +74,24 @@ function renderMarkdown(md) {
   return out.join("\n");
 }
 
-function showError(id, msg) {
-  const el = $(id);
-  el.textContent = msg;
-  show(el);
-}
-function clearError(id) {
-  const el = $(id);
-  el.textContent = "";
-  hide(el);
-}
+function showError(id, msg) { const el = $(id); el.textContent = msg; show(el); }
+function clearError(id) { const el = $(id); el.textContent = ""; hide(el); }
 
 async function api(path, opts = {}) {
-  const resp = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...opts,
-  });
+  const resp = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error(data.detail || `Request failed (${resp.status})`);
-  }
+  if (!resp.ok) throw new Error(data.detail || `Request failed (${resp.status})`);
   return data;
 }
 
-/* Simple 2-tab switcher */
 function switchTab(tab) {
-  if (tab === "treasury") {
-    hide($("view-request"));
-    show($("view-treasury"));
-    $("tab-request").classList.remove("active");
-    $("tab-treasury").classList.add("active");
-    loadTreasury().catch(console.error);
-  } else {
-    show($("view-request"));
-    hide($("view-treasury"));
-    $("tab-request").classList.add("active");
-    $("tab-treasury").classList.remove("active");
-  }
+  ["request", "api", "treasury"].forEach((t) => {
+    const view = $(`view-${t}`);
+    const btn = $(`tab-${t}`);
+    if (t === tab) { show(view); btn.classList.add("active"); }
+    else { hide(view); btn.classList.remove("active"); }
+  });
+  if (tab === "treasury") loadTreasury().catch(console.error);
 }
 
 function renderTiers() {
@@ -128,10 +109,7 @@ function renderTiers() {
       <span class="chip-title">${escapeHtml(tier.short_label)}</span>
       <span class="chip-price">$${tier.price_usd.toFixed(2)}</span>
     `;
-    btn.onclick = () => {
-      selectedTierId = tier.id;
-      renderTiers();
-    };
+    btn.onclick = () => { selectedTierId = tier.id; renderTiers(); };
     grid.appendChild(btn);
   });
 }
@@ -150,10 +128,11 @@ function renderInvoice(inv) {
   $("inv-fiat").textContent = `$${Number(inv.price_usd).toFixed(2)} · ${Math.round(inv.price_kzt)} ₸`;
   $("inv-id").textContent = inv.invoice_id;
   $("inv-memo").textContent = inv.memo_tag;
-  $("inv-hash").textContent = `${inv.prompt_sha256.slice(0, 16)}…`;
+  $("inv-hash").textContent = inv.prompt_sha256 === "omitted" ? "omitted (zero-log)" : `${inv.prompt_sha256.slice(0, 16)}…`;
+  $("inv-exp").textContent = inv.expires_at ? inv.expires_at.replace("T", " ").slice(0, 19) + " UTC" : "—";
   $("inv-uri").value = inv.zip321_uri;
 
-  if (inv.status === "pending") {
+  if (inv.status === "pending" || inv.status === "seen") {
     show($("pay-controls"));
     hide($("run-controls"));
     hide($("result-box"));
@@ -178,24 +157,22 @@ async function loadTreasury() {
   $("kpi-cost-usd").textContent = `$${data.inference_cost_usd.toFixed(4)}`;
   $("kpi-jobs-sub").textContent = `${data.completed_jobs} completed`;
   $("kpi-margin-usd").textContent = `$${data.net_margin_usd.toFixed(4)}`;
-  $("kpi-ratio-sub").textContent = data.self_funding_ratio
-    ? `Ratio: ${data.self_funding_ratio}×`
-    : "Ratio: —";
+  $("kpi-ratio-sub").textContent = data.self_funding_ratio ? `Ratio: ${data.self_funding_ratio}×` : "Ratio: —";
 
   const cap = data.session_spend_cap_usd;
   const spent = data.inference_cost_usd;
-  const pct = cap > 0 ? Math.min(100, (spent / cap) * 100) : 0;
   $("hero-cap").textContent = `$${spent.toFixed(2)} / $${cap.toFixed(2)}`;
-  $("hero-cap-bar").style.width = `${pct}%`;
+  $("hero-cap-bar").style.width = `${cap > 0 ? Math.min(100, (spent / cap) * 100) : 0}%`;
 
   const credits = data.overpay_credits || {};
   if (credits.live && credits.core_balance_cents !== null) {
     $("kpi-credits").textContent = `$${(credits.core_balance_cents / 100).toFixed(2)}`;
-    $("kpi-credits-sub").textContent = credits.needs_reload ? "Low balance" : "Core balance";
+    const runway = data.runway_jobs ? `~${data.runway_jobs} jobs runway` : "Core balance";
+    $("kpi-credits-sub").textContent = credits.needs_reload ? "Low balance — reload" : runway;
     $("allowance-addr").textContent = credits.allowance_address || "Unavailable";
   } else {
     $("kpi-credits").textContent = "Demo";
-    $("kpi-credits-sub").textContent = credits.note || "Set OVERPAY_TOKEN";
+    $("kpi-credits-sub").textContent = "Set OVERPAY_TOKEN";
     $("allowance-addr").textContent = "Not connected";
   }
 
@@ -222,14 +199,15 @@ async function init() {
   const opEl = $("badge-overpay");
   opEl.textContent = appConfig.overpay_live ? "Overpay live" : "Demo mode";
   opEl.className = "status-pill " + (appConfig.overpay_live ? "is-live" : "is-sim");
-
   $("badge-network").textContent = appConfig.zecd_live ? `${appConfig.network} · zecd live` : `${appConfig.network}`;
   $("badge-rates").textContent = `1 ZEC = $${appConfig.rates.zec_usd.toFixed(0)} · 1 USD = ${appConfig.rates.usd_kzt.toFixed(0)} ₸`;
+  if (!appConfig.demo_mode) hide($("btn-demo-pay"));
   renderTiers();
   await loadTreasury();
 }
 
 $("tab-request").onclick = () => switchTab("request");
+$("tab-api").onclick = () => switchTab("api");
 $("tab-treasury").onclick = () => switchTab("treasury");
 
 $("btn-sample").onclick = () => {
@@ -239,15 +217,16 @@ $("btn-sample").onclick = () => {
 $("btn-create").onclick = async () => {
   clearError("create-error");
   const prompt = $("prompt-input").value.trim();
-  if (prompt.length < 5) {
-    showError("create-error", "Enter at least 5 characters.");
-    return;
-  }
+  if (prompt.length < 5) { showError("create-error", "Enter at least 5 characters."); return; }
   $("btn-create").disabled = true;
   try {
     const inv = await api("/api/invoices", {
       method: "POST",
-      body: JSON.stringify({ tier_id: selectedTierId, prompt }),
+      body: JSON.stringify({
+        tier_id: selectedTierId,
+        prompt,
+        no_hash: $("chk-no-hash").checked,
+      }),
     });
     renderInvoice(inv);
     $("checkout-active").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -266,9 +245,7 @@ $("btn-copy-uri").onclick = async () => {
   } catch {}
 };
 
-$("btn-toggle-manual").onclick = () => {
-  $("manual-pay-box").classList.toggle("hidden");
-};
+$("btn-toggle-manual").onclick = () => $("manual-pay-box").classList.toggle("hidden");
 
 $("btn-demo-pay").onclick = async () => {
   if (!currentInvoice) return;
@@ -276,24 +253,19 @@ $("btn-demo-pay").onclick = async () => {
   try {
     const inv = await api(`/api/invoices/${currentInvoice.invoice_id}/confirm-demo`, { method: "POST" });
     renderInvoice({ ...currentInvoice, ...inv });
-  } catch (err) {
-    showError("checkout-error", err.message);
-  }
+  } catch (err) { showError("checkout-error", err.message); }
 };
 
 $("btn-manual-pay").onclick = async () => {
   if (!currentInvoice) return;
   clearError("checkout-error");
-  const txid = $("manual-txid").value.trim();
   try {
     const inv = await api(`/api/invoices/${currentInvoice.invoice_id}/confirm-manual`, {
       method: "POST",
-      body: JSON.stringify({ txid }),
+      body: JSON.stringify({ txid: $("manual-txid").value.trim() }),
     });
     renderInvoice({ ...currentInvoice, ...inv });
-  } catch (err) {
-    showError("checkout-error", err.message);
-  }
+  } catch (err) { showError("checkout-error", err.message); }
 };
 
 $("btn-run-ai").onclick = async () => {
@@ -308,13 +280,31 @@ $("btn-run-ai").onclick = async () => {
     $("res-mode").textContent = out.inference_mode;
     $("res-mode").className = "state-pill " + (out.inference_mode === "overpay_live" ? "is-ok" : "is-warn");
     $("res-content").innerHTML = renderMarkdown(out.result_markdown);
-    $("res-economics").textContent = `Revenue $${Number(out.invoice.price_usd).toFixed(2)}  ·  Cost $${Number(out.invoice.inference_cost_usd).toFixed(4)}  ·  Net $${Number(out.invoice.net_margin_usd).toFixed(4)}  ·  Order ${out.invoice.overpay_order_id}`;
+    $("res-economics").textContent = `Revenue $${Number(out.invoice.price_usd).toFixed(2)} · Cost $${Number(out.invoice.inference_cost_usd).toFixed(4)} · Net $${Number(out.invoice.net_margin_usd).toFixed(4)} · Order ${out.invoice.overpay_order_id}`;
     $("result-box").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     showError("checkout-error", err.message);
     $("btn-run-ai").disabled = false;
     $("btn-run-ai").textContent = "Run via Overpay";
   }
+};
+
+$("btn-test-402").onclick = async () => {
+  const wrap = $("test-402-out");
+  const code = $("test-402-json").querySelector("code");
+  show(wrap);
+  code.textContent = "Sending POST /v1/ask …";
+  const resp = await fetch("/v1/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      tier_id: "contract_audit",
+      prompt: "Sample clause for HTTP 402 payment challenge check.",
+      no_hash: true,
+    }),
+  });
+  const body = await resp.json().catch(() => ({}));
+  code.textContent = `HTTP ${resp.status}\nWWW-Authenticate: ${resp.headers.get("WWW-Authenticate") || ""}\n\n${JSON.stringify(body, null, 2)}`;
 };
 
 $("btn-refresh-treasury").onclick = () => loadTreasury();
@@ -324,19 +314,19 @@ $("btn-quote-reload").onclick = async () => {
   show(out);
   out.textContent = "Requesting quote…";
   try {
-    const q = await api("/api/treasury/quote-reload", {
-      method: "POST",
-      body: JSON.stringify({ amount_cents: 500 }),
-    });
-    out.textContent = q.live
-      ? `Send ${q.amount_zec} ZEC to ${q.address} (order ${q.order_id}).`
-      : q.note || "Unavailable in demo mode.";
-  } catch (err) {
-    out.textContent = `Error: ${err.message}`;
-  }
+    const q = await api("/api/treasury/quote-reload", { method: "POST", body: JSON.stringify({ amount_cents: 500 }) });
+    out.textContent = q.live ? `Send ${q.amount_zec} ZEC to ${q.address} (order ${q.order_id}).` : (q.note || "Unavailable.");
+  } catch (err) { out.textContent = `Error: ${err.message}`; }
 };
 
-init().catch((err) => {
-  console.error(err);
-  showError("create-error", `Init failed: ${err.message}`);
-});
+$("btn-check-reload").onclick = async () => {
+  const out = $("reload-quote-out");
+  show(out);
+  out.textContent = "Checking auto-reload policy…";
+  try {
+    const r = await api("/api/treasury/auto-reload", { method: "POST", body: JSON.stringify({ force: false }) });
+    out.textContent = r.triggered ? `Reload sent: ${r.amount_zec} ZEC (txid ${r.txid})` : `No reload: ${r.reason}`;
+  } catch (err) { out.textContent = `Error: ${err.message}`; }
+};
+
+init().catch((err) => { console.error(err); showError("create-error", `Init failed: ${err.message}`); });

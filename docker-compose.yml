@@ -1,0 +1,35 @@
+services:
+  zecdesk:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+# Optional: uncomment and point ZCASH_RPC_URL=http://agent:${RPC_PASSWORD}@zecd:18232
+# when running a live self-hosted Zebra + zecd stack (https://zecd.org/quickstart.html).
+#
+#   zecd:
+#     image: ghcr.io/zecrocks/zecd:latest
+#     command:
+#       - "--testnet"
+#       - "--datadir"
+#       - "/data"
+#       - "--server"
+#       - "zebra://zebra:18234"
+#       - "--rpcuser"
+#       - "agent"
+#       - "--rpcpassword"
+#       - "${RPC_PASSWORD}"
+#       - "--rpcbind"
+#       - "0.0.0.0"
+#       - "--rpcport"
+#       - "18232"
+#     volumes:
+#       - zecd_data:/data
+#
+# volumes:
+#   zecd_data:
