@@ -29,7 +29,7 @@ SERVICE_TIERS: dict[str, ServiceTier] = {
         title="Private Document & Contract Review",
         short_label="Document Review",
         description="Spots auto-renewal traps, unilateral terms, hidden fees, and missing protections.",
-        price_usd=0.25,
+        price_usd=0.05,
         estimated_cost_usd=0.015,
         system_prompt=(
             "You are a careful contract reviewer. Analyze the document text below and return concise Markdown:\n"
@@ -45,8 +45,8 @@ SERVICE_TIERS: dict[str, ServiceTier] = {
         title="Private Code Security Review",
         short_label="Code Audit",
         description="Finds injection risks, secret leaks, auth bugs, and concrete fixes.",
-        price_usd=0.35,
-        estimated_cost_usd=0.025,
+        price_usd=0.05,
+        estimated_cost_usd=0.02,
         system_prompt=(
             "You are a security-focused code reviewer. Review the snippet below and return concise Markdown:\n"
             "### Risk Level\n(Low / Medium / High)\n"
@@ -59,7 +59,7 @@ SERVICE_TIERS: dict[str, ServiceTier] = {
         title="Technical Translation (EN / RU / KZ)",
         short_label="EN/RU/KZ Translate",
         description="Accurate localization across English, Russian, and Kazakh.",
-        price_usd=0.15,
+        price_usd=0.02,
         estimated_cost_usd=0.01,
         system_prompt=(
             "You are a technical translator fluent in English, Russian, and Kazakh. "
@@ -72,8 +72,8 @@ SERVICE_TIERS: dict[str, ServiceTier] = {
         title="Executive Research Brief",
         short_label="Research Brief",
         description="Turns raw notes or questions into a structured action brief.",
-        price_usd=0.40,
-        estimated_cost_usd=0.03,
+        price_usd=0.05,
+        estimated_cost_usd=0.02,
         system_prompt=(
             "You are an analyst writing a crisp executive brief. Return Markdown:\n"
             "### Bottom Line\n(2 sentences)\n"

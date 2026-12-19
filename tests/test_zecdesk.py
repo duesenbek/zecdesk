@@ -99,7 +99,7 @@ def test_end_to_end_invoice_privacy_and_treasury(tmp_path: Path) -> None:
 
     treasury = client.get("/api/treasury").json()
     assert treasury["completed_jobs"] == 1
-    assert treasury["revenue_usd"] == 0.25
+    assert treasury["revenue_usd"] == 0.05
     assert treasury["self_funding_ratio"] is not None
 
 
