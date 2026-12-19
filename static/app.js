@@ -86,26 +86,6 @@ function switchTab(tab) {
   if (tab === "treasury") loadTreasury().catch(console.error);
 }
 
-function renderTiers() {
-  const grid = $("tier-grid");
-  grid.innerHTML = "";
-  appConfig.tiers.forEach((tier, idx) => {
-    if (!selectedTierId && idx === 0) selectedTierId = tier.id;
-    const isActive = tier.id === selectedTierId;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.setAttribute("role", "radio");
-    btn.setAttribute("aria-checked", isActive ? "true" : "false");
-    btn.className = "tier-chip" + (isActive ? " active" : "");
-    btn.innerHTML = `
-      <span class="chip-title">${escapeHtml(tier.short_label)}</span>
-      <span class="chip-price">$${tier.price_usd.toFixed(2)}</span>
-    `;
-    btn.onclick = () => { selectedTierId = tier.id; renderTiers(); };
-    grid.appendChild(btn);
-  });
-}
-
 function renderInvoice(inv) {
   currentInvoice = inv;
   show($("checkout-active"));
@@ -123,6 +103,10 @@ function renderInvoice(inv) {
   $("inv-hash").textContent = inv.prompt_sha256 === "omitted" ? "omitted (zero-log)" : `${inv.prompt_sha256.slice(0, 16)}…`;
   $("inv-exp").textContent = inv.expires_at ? inv.expires_at.replace("T", " ").slice(0, 19) + " UTC" : "—";
   $("inv-uri").value = inv.zip321_uri;
+
+  if (inv.status === "pending" && String(inv.address || "").endsWith("demo")) {
+    showError("checkout-error", "Placeholder address in .env — replace ZCASH_MERCHANT_ADDRESS with a real Zcash address to scan with a wallet. You can still test with 'Simulate payment'.");
+  }
 
   if (inv.status === "pending" || inv.status === "seen") {
     show($("pay-controls"));
