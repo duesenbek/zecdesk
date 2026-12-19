@@ -68,16 +68,11 @@ body {
   letter-spacing: -0.03em;
 }
 
-.mark {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: var(--gold);
-  color: var(--ink);
-  font-weight: 800;
-  font-size: 14px;
-  display: grid;
-  place-items: center;
+.mark-img {
+  width: 26px;
+  height: 26px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .dot { color: var(--gold); }
