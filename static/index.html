@@ -3,196 +3,196 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZecDesk</title>
+  <title>ZecDesk.</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header class="masthead">
-    <div class="masthead-left">
-      <a class="wordmark" href="/">
-        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="2" y="2" width="20" height="20" fill="#141413"/>
-          <path d="M12.7 5.5V7h3v1.9l-4.7 6.1h4.8V17h-3.1v1.5h-1.6V17H8v-1.9l4.7-6.1H8.1V7h3V5.5h1.6z" fill="#F4B728"/>
-        </svg>
-        <span>ZecDesk</span>
+  <header class="header">
+    <div class="header-inner">
+      <a class="wordmark" href="/" aria-label="ZecDesk home">
+        <span class="mark" aria-hidden="true">Z</span>
+        <span>ZecDesk<span class="dot">.</span></span>
       </a>
-      <span class="masthead-note">Shielded ZEC &rarr; metered AI</span>
-    </div>
 
-    <div class="ticker">
-      <span id="badge-network" class="status-dot">Network</span>
-      <span id="badge-overpay" class="status-dot">Overpay</span>
-      <span id="badge-rates" class="mono muted">—</span>
-      <span class="cap-inline">
-        <span class="muted">Cap</span>
-        <span id="hero-cap" class="mono">$0.00 / $2.50</span>
-        <span class="bar"><span id="hero-cap-bar" class="bar-fill" style="width: 0%"></span></span>
-      </span>
+      <nav class="nav" aria-label="Sections">
+        <button id="tab-request" class="nav-link active" type="button">Request</button>
+        <button id="tab-treasury" class="nav-link" type="button">Treasury</button>
+      </nav>
+
+      <div class="header-status">
+        <span id="badge-overpay" class="status-pill">Connecting…</span>
+      </div>
     </div>
   </header>
 
-  <main class="shell">
-    <section class="workspace">
-      <!-- Left: Task & Input -->
-      <div class="pane pane-left">
-        <div class="pane-head">
-          <h2>Request</h2>
-          <button id="btn-sample" class="text-btn" type="button">Load sample</button>
+  <main class="main">
+    <!-- TAB 1: REQUEST (Calm, single-column focus) -->
+    <section id="view-request" class="view">
+      <div class="intro">
+        <h1>Private AI, paid in Zcash.</h1>
+        <p class="lead">No account, no email, no card. Pay a single ZIP-321 invoice — your text stays in RAM only.</p>
+      </div>
+
+      <div class="surface">
+        <div class="section-row">
+          <span class="eyebrow">1. Task</span>
+          <span id="badge-rates" class="meta-text">—</span>
         </div>
+        <div id="tier-grid" class="tier-chips" role="radiogroup" aria-label="Task type"></div>
 
-        <div id="tier-grid" class="tier-list" role="radiogroup" aria-label="Service type"></div>
-
-        <div class="field-block">
-          <div class="field-head">
-            <label for="prompt-input">Input text</label>
-            <span class="muted small">Stays in RAM only; deleted after reply</span>
-          </div>
-          <textarea
-            id="prompt-input"
-            rows="8"
-            placeholder="Paste a contract clause, code snippet, research question, or text to translate…"
-          ></textarea>
+        <div class="section-row field-top">
+          <label class="eyebrow" for="prompt-input">2. Input</label>
+          <button id="btn-sample" class="link-btn" type="button">Load sample</button>
         </div>
+        <textarea
+          id="prompt-input"
+          rows="5"
+          placeholder="Paste a contract clause, code snippet, question, or text to translate…"
+        ></textarea>
 
-        <div class="action-row">
-          <span class="small muted">Only SHA-256 hash stored locally</span>
+        <div class="submit-row">
+          <span class="meta-text">Only a SHA-256 hash is logged</span>
           <button id="btn-create" class="btn btn-primary" type="button">Create invoice</button>
         </div>
         <div id="create-error" class="inline-error hidden"></div>
       </div>
 
-      <!-- Right: Receipt & Result -->
-      <div class="pane pane-right">
-        <div class="pane-head">
-          <h2>Invoice &amp; output</h2>
-          <span id="invoice-status-pill" class="state-label">Idle</span>
+      <!-- Invoice appears cleanly only after creation -->
+      <div id="checkout-active" class="surface invoice-card hidden">
+        <div class="section-row">
+          <span class="eyebrow">Invoice <span id="inv-id" class="mono muted">—</span></span>
+          <span id="invoice-status-pill" class="state-pill">Pending</span>
         </div>
 
-        <div id="checkout-empty" class="empty-receipt">
-          <p>Select a task and create an invoice to generate a ZIP-321 payment request.</p>
-        </div>
-
-        <div id="checkout-active" class="hidden">
-          <div class="receipt">
-            <div class="receipt-top">
-              <div id="qr-box" class="qr-box" aria-label="ZIP-321 payment QR code"></div>
-              <div class="receipt-details">
-                <div class="amount-line">
-                  <span id="inv-zec" class="amount-zec">0.000000 ZEC</span>
-                  <span id="inv-fiat" class="muted mono">$0.00 · 0 ₸</span>
-                </div>
-                <dl class="kv">
-                  <div><dt>Invoice</dt><dd id="inv-id" class="mono">—</dd></div>
-                  <div><dt>Memo</dt><dd id="inv-memo" class="mono">—</dd></div>
-                  <div><dt>SHA-256</dt><dd id="inv-hash" class="mono">—</dd></div>
-                </dl>
-              </div>
-            </div>
-
+        <div class="invoice-body">
+          <div id="qr-box" class="qr-box" aria-label="ZIP-321 QR code"></div>
+          <div class="invoice-info">
+            <div id="inv-zec" class="price-zec">0.000000 ZEC</div>
+            <div id="inv-fiat" class="price-sub">$0.00 · 0 ₸</div>
+            <div class="inv-meta-line"><span>Memo</span> <code id="inv-memo">—</code></div>
+            <div class="inv-meta-line"><span>Hash</span> <code id="inv-hash">—</code></div>
             <div class="uri-row">
               <input id="inv-uri" type="text" readonly aria-label="ZIP-321 URI" />
-              <button id="btn-copy-uri" class="btn btn-quiet" type="button">Copy URI</button>
+              <button id="btn-copy-uri" class="btn btn-soft" type="button">Copy</button>
             </div>
-          </div>
-
-          <div id="pay-controls" class="pay-controls">
-            <button id="btn-demo-pay" class="btn btn-secondary" type="button">Simulate payment</button>
-            <button id="btn-toggle-manual" class="text-btn" type="button">Enter testnet txid</button>
-          </div>
-
-          <div id="manual-pay-box" class="manual-box hidden">
-            <input id="manual-txid" type="text" placeholder="Zcash testnet transaction ID" />
-            <button id="btn-manual-pay" class="btn btn-secondary" type="button">Confirm</button>
-          </div>
-
-          <div id="run-controls" class="run-controls hidden">
-            <div class="verified-line">
-              Paid (<span id="inv-pay-mode">—</span>) &middot; <span id="inv-txid" class="mono">—</span>
-            </div>
-            <button id="btn-run-ai" class="btn btn-primary" type="button">Run via Overpay</button>
-          </div>
-
-          <div id="checkout-error" class="inline-error hidden"></div>
-
-          <div id="result-box" class="result-box hidden">
-            <div class="result-head">
-              <div class="result-title">
-                <strong>Output</strong>
-                <span id="res-mode" class="state-label">mode</span>
-              </div>
-              <span class="state-ok">Prompt purged from RAM</span>
-            </div>
-            <div id="res-economics" class="economics-line mono">—</div>
-            <div id="res-content" class="prose-output"></div>
           </div>
         </div>
+
+        <div id="pay-controls" class="pay-actions">
+          <button id="btn-demo-pay" class="btn btn-outline" type="button">Simulate payment</button>
+          <button id="btn-toggle-manual" class="link-btn" type="button">Enter testnet txid</button>
+        </div>
+
+        <div id="manual-pay-box" class="manual-box hidden">
+          <input id="manual-txid" type="text" placeholder="Paste Zcash testnet txid" />
+          <button id="btn-manual-pay" class="btn btn-outline" type="button">Confirm</button>
+        </div>
+
+        <div id="run-controls" class="run-actions hidden">
+          <span class="paid-text">Paid (<span id="inv-pay-mode">—</span>)</span>
+          <button id="btn-run-ai" class="btn btn-primary" type="button">Run via Overpay</button>
+        </div>
+
+        <div id="checkout-error" class="inline-error hidden"></div>
+      </div>
+
+      <!-- Output appears cleanly only after run -->
+      <div id="result-box" class="surface result-card hidden">
+        <div class="section-row">
+          <div class="result-meta">
+            <span class="eyebrow">Output</span>
+            <span id="res-mode" class="state-pill">live</span>
+          </div>
+          <span class="purged-tag">Prompt purged from RAM</span>
+        </div>
+        <div id="res-content" class="prose"></div>
+        <div id="res-economics" class="economics-bar mono">—</div>
       </div>
     </section>
 
-    <section class="treasury">
-      <div class="pane-head">
-        <h2>Treasury</h2>
-        <button id="btn-refresh-treasury" class="text-btn" type="button">Refresh</button>
+    <!-- TAB 2: TREASURY (Cleanly separated business dashboard) -->
+    <section id="view-treasury" class="view hidden">
+      <div class="intro intro-row">
+        <div>
+          <h1>Treasury</h1>
+          <p class="lead">Revenue in ZEC versus actual Overpay inference spend.</p>
+        </div>
+        <button id="btn-refresh-treasury" class="btn btn-soft" type="button">Refresh</button>
       </div>
 
-      <div class="kpi-strip">
-        <div class="kpi">
-          <span class="kpi-label">Revenue</span>
-          <strong id="kpi-rev-usd" class="mono">$0.00</strong>
-          <small id="kpi-rev-sub" class="mono muted">0.000000 ZEC · 0 ₸</small>
+      <div class="surface">
+        <div class="kpi-grid">
+          <div class="kpi">
+            <span class="eyebrow">Revenue</span>
+            <strong id="kpi-rev-usd" class="mono">$0.00</strong>
+            <small id="kpi-rev-sub" class="meta-text mono">0.000000 ZEC · 0 ₸</small>
+          </div>
+          <div class="kpi">
+            <span class="eyebrow">AI cost</span>
+            <strong id="kpi-cost-usd" class="mono">$0.00</strong>
+            <small id="kpi-jobs-sub" class="meta-text">0 completed</small>
+          </div>
+          <div class="kpi">
+            <span class="eyebrow">Net margin</span>
+            <strong id="kpi-margin-usd" class="mono">$0.00</strong>
+            <small id="kpi-ratio-sub" class="meta-text">Ratio: —</small>
+          </div>
+          <div class="kpi">
+            <span class="eyebrow">Overpay credits</span>
+            <strong id="kpi-credits" class="mono">—</strong>
+            <small id="kpi-credits-sub" class="meta-text">—</small>
+          </div>
         </div>
-        <div class="kpi">
-          <span class="kpi-label">Inference cost</span>
-          <strong id="kpi-cost-usd" class="mono">$0.00</strong>
-          <small id="kpi-jobs-sub" class="muted">0 completed</small>
+
+        <div class="cap-row">
+          <div class="cap-meta">
+            <span class="eyebrow">Session spend cap</span>
+            <span id="hero-cap" class="mono meta-text">$0.00 / $2.50</span>
+          </div>
+          <div class="bar"><div id="hero-cap-bar" class="bar-fill" style="width: 0%"></div></div>
         </div>
-        <div class="kpi">
-          <span class="kpi-label">Net margin</span>
-          <strong id="kpi-margin-usd" class="mono">$0.00</strong>
-          <small id="kpi-ratio-sub" class="muted">Ratio: —</small>
+
+        <div class="allowance-row">
+          <div class="allowance-text">
+            <span class="eyebrow">Standing ZEC reload address</span>
+            <code id="allowance-addr">Not connected</code>
+          </div>
+          <button id="btn-quote-reload" class="btn btn-soft" type="button">Quote $5 reload</button>
         </div>
-        <div class="kpi">
-          <span class="kpi-label">Overpay credits</span>
-          <strong id="kpi-credits" class="mono">Demo</strong>
-          <small id="kpi-credits-sub" class="muted">Set OVERPAY_TOKEN in .env</small>
-        </div>
+        <div id="reload-quote-out" class="quote-out mono hidden"></div>
       </div>
 
-      <div class="allowance-row">
-        <div class="allowance-left">
-          <span class="kpi-label">Allowance reload address</span>
-          <code id="allowance-addr">Not connected (set OVERPAY_TOKEN in .env)</code>
+      <div class="surface table-surface">
+        <div class="section-row">
+          <span class="eyebrow">Recent invoices</span>
+          <span id="badge-network" class="meta-text">testnet</span>
         </div>
-        <button id="btn-quote-reload" class="btn btn-quiet" type="button">Quote $5.00 reload</button>
-      </div>
-      <div id="reload-quote-out" class="quote-out mono muted hidden"></div>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Invoice</th>
-              <th>Service</th>
-              <th>Status</th>
-              <th>Payment</th>
-              <th>Inference</th>
-              <th class="num">Price</th>
-              <th class="num">Cost</th>
-              <th class="num">Net</th>
-            </tr>
-          </thead>
-          <tbody id="jobs-tbody">
-            <tr><td colspan="8" class="empty-cell">No invoices recorded yet.</td></tr>
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Invoice</th>
+                <th>Service</th>
+                <th>Status</th>
+                <th>Mode</th>
+                <th class="num">Price</th>
+                <th class="num">Cost</th>
+                <th class="num">Net</th>
+              </tr>
+            </thead>
+            <tbody id="jobs-tbody">
+              <tr><td colspan="7" class="empty-cell">No invoices yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
-
-    <footer class="footer">
-      <span>ZecDesk &middot; ZIP-321 &amp; Overpay Inference API</span>
-      <span class="muted">No account required. Demo/simulation states are labeled explicitly.</span>
-    </footer>
   </main>
+
+  <footer class="footer">
+    <span>ZecDesk · Zcash Build Weekend</span>
+    <span>ZIP-321 &amp; Overpay Inference API</span>
+  </footer>
 
   <script src="/static/app.js"></script>
 </body>
